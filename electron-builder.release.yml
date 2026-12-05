@@ -1,0 +1,11 @@
+extends: ./electron-builder.yml
+
+win:
+  forceCodeSigning: true
+  signExts:
+    - .dll
+    - .node
+  signtoolOptions:
+    signingHashAlgorithms:
+      - sha256
+    sign: ./scripts/sign-windows.cjs
