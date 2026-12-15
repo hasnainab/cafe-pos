@@ -1,9 +1,16 @@
 import "./globals.css";
-import type { Metadata } from "next";
+import PosApp from "./PosApp";
+import type { Metadata, Viewport } from "next";
 
 export const metadata: Metadata = {
-  title: "Cafe POS",
-  description: "Cafe POS app",
+  title: "Spill The Tea POS",
+  description: "Spill The Tea staff point of sale",
+  manifest: "/manifest.webmanifest",
+  icons: { apple: "/stt-180.png", icon: "/stt-192.png" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#500c29",
 };
 
 export default function RootLayout({
@@ -13,7 +20,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body><PosApp />{children}</body>
     </html>
   );
 }

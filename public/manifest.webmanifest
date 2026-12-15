@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "Spill The Tea POS",
+  "short_name": "STT POS",
+  "description": "Spill The Tea staff point of sale",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#500c29",
+  "background_color": "#fff1f2",
+  "icons": [
+    {
+      "src": "/stt-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/stt-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    }
+  ]
+}
