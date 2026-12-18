@@ -5,7 +5,7 @@ const fs = require("fs");
 const isDev = !app.isPackaged;
 let mainWindow = null;
 
-const ONLINE_POS_URL = process.env.STT_POS_URL || "https://app.spillthetea.vip";
+const ONLINE_POS_URL = (isDev && process.env.STT_POS_URL) || "https://app.spillthetea.vip";
 const LOAD_LOCAL_IN_DEV = process.env.STT_POS_LOAD_LOCAL === "1";
 
 function getSettingsPath() {
@@ -45,35 +45,33 @@ function createMainWindow() {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       webSecurity: true,
-      devTools: true,
+      devTools: isDev,
     },
   });
 
+  const origin = new URL(isDev && LOAD_LOCAL_IN_DEV ? "http://localhost:3000" : ONLINE_POS_URL).origin;
+  function external(url) {
+    if (/^(https:|whatsapp:|mailto:)/i.test(url)) {
+      shell.openExternal(url).catch(console.error);
+    }
+  }
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    try {
-      const onlineHost = new URL(ONLINE_POS_URL).host;
-      const targetHost = new URL(url).host;
-      if (targetHost === onlineHost) return { action: "allow" };
-    } catch {}
-    shell.openExternal(url);
+    if (url === "about:blank" || new URL(url).origin === origin) {
+      return { action: "allow" };
+    }
+    external(url);
     return { action: "deny" };
   });
-
-  mainWindow.webContents.on("will-navigate", (event, url) => {
-    try {
-      const target = new URL(url);
-      const online = new URL(ONLINE_POS_URL);
-      const allowed = target.host === online.host || url.startsWith("http://localhost:3000");
-      if (!allowed) {
+  for (const eventName of ["will-navigate", "will-redirect"]) {
+    mainWindow.webContents.on(eventName, (event, url) => {
+      if (new URL(url).origin !== origin) {
         event.preventDefault();
-        shell.openExternal(url);
+        if (eventName === "will-navigate") external(url);
       }
-    } catch {
-      event.preventDefault();
-    }
-  });
+    });
+  }
 
   if (isDev && LOAD_LOCAL_IN_DEV) {
     mainWindow.loadURL("http://localhost:3000");
@@ -93,7 +91,17 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-ipcMain.handle("electron-pos:ping", async () => {
+function handlePos(channel, handler) {
+  ipcMain.handle(channel, (event, ...args) => {
+    const origin = new URL(isDev && LOAD_LOCAL_IN_DEV ? "http://localhost:3000" : ONLINE_POS_URL).origin;
+    if (!mainWindow || event.sender !== mainWindow.webContents ||
+        event.senderFrame !== mainWindow.webContents.mainFrame ||
+        new URL(event.senderFrame.url).origin !== origin) throw Error("Unauthorized POS request");
+    return handler(event, ...args);
+  });
+}
+
+handlePos("electron-pos:ping", async () => {
   return {
     ok: true,
     appName: app.getName(),
@@ -103,7 +111,7 @@ ipcMain.handle("electron-pos:ping", async () => {
   };
 });
 
-ipcMain.handle("printers:list", async () => {
+handlePos("printers:list", async () => {
   if (!mainWindow) return [];
   try {
     return (await mainWindow.webContents.getPrintersAsync()) || [];
@@ -113,11 +121,11 @@ ipcMain.handle("printers:list", async () => {
   }
 });
 
-ipcMain.handle("print-settings:load", async () => loadPrintSettings());
+handlePos("print-settings:load", async () => loadPrintSettings());
 
-ipcMain.handle("print-settings:save", async (_event, settings) => savePrintSettings(settings));
+handlePos("print-settings:save", async (_event, settings) => savePrintSettings(settings));
 
-ipcMain.handle("print:test", async (_event, { printerName, html, printOptions }) => {
+handlePos("print:test", async (_event, { printerName, html, printOptions }) => {
   return await printHtmlToPrinter({
     printerName,
     html: html || "<html><body style='font-family:Arial;padding:12px'>Test Print - Spill The Tea</body></html>",
@@ -125,15 +133,15 @@ ipcMain.handle("print:test", async (_event, { printerName, html, printOptions })
   });
 });
 
-ipcMain.handle("print:receipt", async (_event, { printerName, html, printOptions }) => {
+handlePos("print:receipt", async (_event, { printerName, html, printOptions }) => {
   return await printHtmlToPrinter({ printerName, html, printOptions });
 });
 
-ipcMain.handle("print:kitchen", async (_event, { printerName, html, printOptions }) => {
+handlePos("print:kitchen", async (_event, { printerName, html, printOptions }) => {
   return await printHtmlToPrinter({ printerName, html, printOptions });
 });
 
-ipcMain.handle("print:stickers", async (_event, { printerName, html, printOptions }) => {
+handlePos("print:stickers", async (_event, { printerName, html, printOptions }) => {
   return await printHtmlToPrinter({ printerName, html, printOptions });
 });
 
@@ -141,7 +149,7 @@ async function printHtmlToPrinter({ printerName, html, printOptions = {} }) {
   return new Promise((resolve) => {
     const printWindow = new BrowserWindow({
       show: false,
-      webPreferences: { sandbox: false },
+      webPreferences: { sandbox: true, javascript: false },
     });
 
     let settled = false;
