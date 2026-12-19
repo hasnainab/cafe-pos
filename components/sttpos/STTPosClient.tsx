@@ -1276,11 +1276,11 @@ function openAdminVoidsWithPin() {
   const [mounted, setMounted] = useState(false);
   const [qzState, setQzState] = useState("initial");
   const [qzMessage, setQzMessage] = useState("");
-  async function discoverPrinters() {
+  async function discoverPrinters(direct = false) {
     setQzState("busy");
     setQzMessage("Connecting to QZ Tray…");
     try {
-      const found = await connectQz();
+      const found = await connectQz(direct, setQzMessage);
       setAvailablePrinters(found.printers);
       setReceiptKitchenPrinter(found.receipt);
       setStickerPrinter(found.sticker);
@@ -1288,11 +1288,11 @@ function openAdminVoidsWithPin() {
       setAutoPrintKitchen(found.tickets);
       setAutoPrintStickers(found.labels);
       setQzState("ready");
-      setQzMessage("Select your Windows printer and test it before enabling automatic printing.");
+      setQzMessage(found.receipt ? `Selected ${found.receipt}. Click Test Receipt Printer.` : "BIXOLON SRP-E300 was not found. Check the printer list below.");
     } catch (error) {
       setAvailablePrinters([]);
       setQzState("idle");
-      setQzMessage("Check that QZ Tray is running and allow the POS connection. " + String(error));
+      setQzMessage(stage => stage + " " + String(error));
     }
   }
   const [availablePrinters, setAvailablePrinters] = useState<Array<{ name: string; displayName?: string; isDefault?: boolean }>>([]);
@@ -12862,10 +12862,15 @@ function openAdminVoidsWithPin() {
                 <h2 className="mb-4 text-2xl font-semibold">Printer Settings</h2>
                 {qzState !== "initial" && (
                   <div className="mb-4 rounded-xl bg-rose-50 p-4 text-sm">
-                    <button type="button" disabled={qzState === "busy"} onClick={discoverPrinters}
+                    <button type="button" disabled={qzState === "busy"} onClick={() => discoverPrinters()}
                       className="rounded-xl bg-rose-950 px-4 py-2 text-white">
                       {qzState === "ready" ? "Refresh QZ printers" : "Connect QZ Tray"}
                     </button>
+                    <button type="button" disabled={qzState === "busy"} onClick={() => discoverPrinters(true)}
+                      className="ml-2 rounded-xl border border-rose-900 bg-white px-4 py-2 text-rose-950">
+                      Find BIXOLON SRP-E300
+                    </button>
+                    {qzState === "ready" && <p className="mt-2">Available printers: {availablePrinters.map(p => p.name).join(" · ")}</p>}
                     <p className="mt-2">Connect each time you open the POS. QZ may ask you to approve each print.</p>
                     <p role="status">{qzMessage}</p>
                   </div>

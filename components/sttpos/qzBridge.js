@@ -38,25 +38,37 @@ async function send({ printerName, html }) {
 export const qzBridge = {
   printReceipt: send, printKitchen: send, printStickers: send, testPrint: send,
   async savePrintSettings(settings) {
+    const previous = JSON.parse(localStorage.getItem(key) || "{}");
+    if (queues.length === 1 && previous?.stickerPrinter && !queues.includes(previous.stickerPrinter) && !settings.stickerPrinter) {
+      settings = { ...settings, stickerPrinter: previous.stickerPrinter, autoPrintStickers: false };
+    }
     localStorage.setItem(key, JSON.stringify(settings));
   }
 };
 
-export async function connectQz() {
-  const qz = (await import("qz-tray")).default;
+const target = "BIXOLON SRP-E300";
+export async function connectQz(direct = false, progress = () => {}) {
+  progress("Loading the printer software…");
+  const mod = await import("qz-tray");
+  const qz = mod.default ?? mod;
+  progress("Connecting to QZ Tray. Check for a permission window from app.spillthetea.vip.");
   if (!qz.websocket.isActive()) await qz.websocket.connect({ retries: 0 });
-  const names = await qz.printers.find();
-  if (!Array.isArray(names) || !names.length) throw new Error("No Windows printers found");
+  progress("Connected to QZ Tray. Allow the printer search when prompted.");
+  const result = direct ? await qz.printers.find(target) : await qz.printers.find();
+  const names = (Array.isArray(result) ? result : [result]).filter(name => typeof name === "string" && name);
+  if (direct && !names.includes(target)) throw new Error("Exact BIXOLON SRP-E300 queue missing. Try Connect QZ Tray to list all printers.");
+  if (!names.length) throw new Error("QZ Tray returned an empty list. Try Find BIXOLON SRP-E300.");
   let saved;
   try { saved = JSON.parse(localStorage.getItem(key) || "{}"); } catch { saved = {}; }
-  const receipt = names.includes(saved?.receiptKitchenPrinter) ? saved.receiptKitchenPrinter : "";
+  const restored = !direct && names.includes(saved?.receiptKitchenPrinter);
+  const receipt = restored ? saved.receiptKitchenPrinter : names.includes(target) ? target : "";
   const sticker = names.includes(saved?.stickerPrinter) ? saved.stickerPrinter : "";
   queues = names;
   client = qz;
   return {
     printers: names.map(name => ({ name })), receipt, sticker,
-    tickets: !!receipt && saved.autoPrintKitchen === true,
-    receipts: !!receipt && saved.autoPrintReceipt === true,
+    tickets: restored && saved.autoPrintKitchen === true,
+    receipts: restored && saved.autoPrintReceipt === true,
     labels: !!sticker && saved.autoPrintStickers === true
   };
 }
