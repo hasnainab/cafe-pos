@@ -1,4 +1,5 @@
 "use client";
+import { connectQz, qzBridge } from "./qzBridge";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseAuth } from "../../lib/auth";
@@ -1273,6 +1274,27 @@ function openAdminVoidsWithPin() {
   const [saving, setSaving] = useState(false);
   const [nowTick, setNowTick] = useState(Date.now());
   const [mounted, setMounted] = useState(false);
+  const [qzState, setQzState] = useState("initial");
+  const [qzMessage, setQzMessage] = useState("");
+  async function discoverPrinters() {
+    setQzState("busy");
+    setQzMessage("Connecting to QZ Tray…");
+    try {
+      const found = await connectQz();
+      setAvailablePrinters(found.printers);
+      setReceiptKitchenPrinter(found.receipt);
+      setStickerPrinter(found.sticker);
+      setAutoPrintReceipt(found.receipts);
+      setAutoPrintKitchen(found.tickets);
+      setAutoPrintStickers(found.labels);
+      setQzState("ready");
+      setQzMessage("Select your Windows printer and test it before enabling automatic printing.");
+    } catch (error) {
+      setAvailablePrinters([]);
+      setQzState("idle");
+      setQzMessage("Check that QZ Tray is running and allow the POS connection. " + String(error));
+    }
+  }
   const [availablePrinters, setAvailablePrinters] = useState<Array<{ name: string; displayName?: string; isDefault?: boolean }>>([]);
   const [receiptKitchenPrinter, setReceiptKitchenPrinter] = useState("");
   const [stickerPrinter, setStickerPrinter] = useState("");
@@ -2677,7 +2699,7 @@ function openAdminVoidsWithPin() {
   useEffect(() => {
     const loadElectronPrinting = async () => {
       const electronPOS = (window as any).electronPOS;
-      if (!electronPOS) return;
+      if (!electronPOS) { setQzState("idle"); return; }
 
       try {
         const printers = await electronPOS.listPrinters();
@@ -4482,7 +4504,7 @@ function openAdminVoidsWithPin() {
   }
 
   async function printTabRoundArtifacts(tab: CustomerTab, roundItems: CustomerTabItem[]) {
-    const electronPOS = (window as any).electronPOS;
+    const electronPOS = (window as any).electronPOS ?? (qzState === "ready" ? qzBridge : undefined);
     if (!electronPOS) return "Printer bridge not available";
 
     const customerNameForPrint = tab.customer_name || tab.table_name || "Guest Tab";
@@ -5971,12 +5993,19 @@ function openAdminVoidsWithPin() {
   }
 
   async function savePrinterSettings() {
-    const electronPOS = (window as any).electronPOS;
+    const electronPOS = (window as any).electronPOS ?? (qzState === "ready" ? qzBridge : undefined);
     if (!electronPOS) {
-      setStatusMessage("Electron printer bridge not available");
+      setStatusMessage("Connect QZ Tray in Printer Settings");
       return;
     }
 
+    if (electronPOS === qzBridge) {
+      try {
+        await qzBridge.savePrintSettings({receiptKitchenPrinter, stickerPrinter, autoPrintReceipt, autoPrintKitchen, autoPrintStickers});
+        setQzMessage("Saved on this register. Reconnect QZ Tray after reopening the POS.");
+      } catch { setQzMessage("Could not save settings on this register."); }
+      return;
+    }
     const nextAutoPrintKitchen = true;
     const nextAutoPrintStickers = true;
 
@@ -6012,7 +6041,7 @@ function openAdminVoidsWithPin() {
   }
 
   async function testKitchenPrinter() {
-    const electronPOS = (window as any).electronPOS;
+    const electronPOS = (window as any).electronPOS ?? (qzState === "ready" ? qzBridge : undefined);
     if (!electronPOS || !receiptKitchenPrinter) {
       setStatusMessage("Select receipt/kitchen printer first");
       return;
@@ -6028,7 +6057,7 @@ function openAdminVoidsWithPin() {
   }
 
   async function testReceiptPrinter() {
-    const electronPOS = (window as any).electronPOS;
+    const electronPOS = (window as any).electronPOS ?? (qzState === "ready" ? qzBridge : undefined);
     if (!electronPOS || !receiptKitchenPrinter) {
       setStatusMessage("Select receipt/kitchen printer first");
       return;
@@ -6039,11 +6068,12 @@ function openAdminVoidsWithPin() {
       html: "<html><body style='font-family:Arial,sans-serif;padding:12px'>Spill The Tea - Receipt/Kitchen Test</body></html>",
     });
 
+    if (electronPOS === qzBridge) setQzMessage(result?.ok ? "Test sent. Check the paper." : String(result?.error));
     setStatusMessage(result?.ok ? "Receipt/kitchen test sent" : `Print failed: ${result?.error || "Unknown error"}`);
   }
 
   async function testStickerPrinter() {
-    const electronPOS = (window as any).electronPOS;
+    const electronPOS = (window as any).electronPOS ?? (qzState === "ready" ? qzBridge : undefined);
     if (!electronPOS || !stickerPrinter) {
       setStatusMessage("Select sticker printer first");
       return;
@@ -6324,13 +6354,13 @@ function openAdminVoidsWithPin() {
     taxForPrint?: number;
     grandTotalForPrint?: number;
   }) {
-    const electronPOS = (window as any).electronPOS;
+    const electronPOS = (window as any).electronPOS ?? (qzState === "ready" ? qzBridge : undefined);
     if (!electronPOS) {
       return {
-        receiptStatus: "Printer bridge not available - open POS inside desktop app",
-        kitchenStatus: "Printer bridge not available - open POS inside desktop app",
+        receiptStatus: "Connect QZ Tray in Printer Settings",
+        kitchenStatus: "Connect QZ Tray in Printer Settings",
         stickerCount: 0,
-        stickerStatus: "Printer bridge not available - open POS inside desktop app",
+        stickerStatus: "Connect QZ Tray in Printer Settings",
       };
     }
 
@@ -6616,7 +6646,7 @@ function openAdminVoidsWithPin() {
   }
 
   async function reprintReceipt(order: OrderView) {
-    const electronPOS = (window as any).electronPOS;
+    const electronPOS = (window as any).electronPOS ?? (qzState === "ready" ? qzBridge : undefined);
 
     if (!electronPOS) {
       setStatusMessage("Printer bridge not available");
@@ -6651,7 +6681,7 @@ function openAdminVoidsWithPin() {
   }
 
   async function reprintKitchenTicket(order: OrderView) {
-    const electronPOS = (window as any).electronPOS;
+    const electronPOS = (window as any).electronPOS ?? (qzState === "ready" ? qzBridge : undefined);
 
     if (!electronPOS) {
       setStatusMessage("Printer bridge not available");
@@ -6699,7 +6729,7 @@ function openAdminVoidsWithPin() {
   }
 
   async function reprintStickers(order: OrderView) {
-    const electronPOS = (window as any).electronPOS;
+    const electronPOS = (window as any).electronPOS ?? (qzState === "ready" ? qzBridge : undefined);
 
     if (!electronPOS) {
       setStatusMessage("Printer bridge not available");
@@ -12830,6 +12860,16 @@ function openAdminVoidsWithPin() {
 
               <section className="rounded-2xl border border-rose-100 bg-white p-5 shadow-sm">
                 <h2 className="mb-4 text-2xl font-semibold">Printer Settings</h2>
+                {qzState !== "initial" && (
+                  <div className="mb-4 rounded-xl bg-rose-50 p-4 text-sm">
+                    <button type="button" disabled={qzState === "busy"} onClick={discoverPrinters}
+                      className="rounded-xl bg-rose-950 px-4 py-2 text-white">
+                      {qzState === "ready" ? "Refresh QZ printers" : "Connect QZ Tray"}
+                    </button>
+                    <p className="mt-2">Connect each time you open the POS. QZ may ask you to approve each print.</p>
+                    <p role="status">{qzMessage}</p>
+                  </div>
+                )}
 
                 <div className="space-y-4">
                   <div>
