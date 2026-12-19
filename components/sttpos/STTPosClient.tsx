@@ -1,6 +1,6 @@
 "use client";
-import { connectQz, qzBridge } from "./qzBridge";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { connectQz, qzBridge, shouldStartQz } from "./qzBridge";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabaseAuth } from "../../lib/auth";
 import type { StaffProfile } from "../../lib/auth";
@@ -1276,11 +1276,12 @@ function openAdminVoidsWithPin() {
   const [mounted, setMounted] = useState(false);
   const [qzState, setQzState] = useState("initial");
   const [qzMessage, setQzMessage] = useState("");
-  async function discoverPrinters(direct = false) {
+  const startupAttempted = useRef(false);
+  const discoverPrinters = useCallback(async (direct = false, startup = false) => {
     setQzState("busy");
     setQzMessage("Connecting to QZ Tray…");
     try {
-      const found = await connectQz(direct, setQzMessage);
+      const found = await connectQz(direct, setQzMessage, startup);
       setAvailablePrinters(found.printers);
       setReceiptKitchenPrinter(found.receipt);
       setStickerPrinter(found.sticker);
@@ -1294,7 +1295,14 @@ function openAdminVoidsWithPin() {
       setQzState("idle");
       setQzMessage(stage => stage + " " + String(error));
     }
-  }
+  }, []);
+
+  useEffect(() => {
+    if (authLoading || startupAttempted.current || !shouldStartQz()) return;
+    startupAttempted.current = true;
+    void discoverPrinters(false, true);
+  }, [authLoading, discoverPrinters]);
+
   const [availablePrinters, setAvailablePrinters] = useState<Array<{ name: string; displayName?: string; isDefault?: boolean }>>([]);
   const [receiptKitchenPrinter, setReceiptKitchenPrinter] = useState("");
   const [stickerPrinter, setStickerPrinter] = useState("");
@@ -2699,7 +2707,7 @@ function openAdminVoidsWithPin() {
   useEffect(() => {
     const loadElectronPrinting = async () => {
       const electronPOS = (window as any).electronPOS;
-      if (!electronPOS) { setQzState("idle"); return; }
+      if (!electronPOS) { setQzState(state => state === "initial" ? "idle" : state); return; }
 
       try {
         const printers = await electronPOS.listPrinters();
@@ -6002,7 +6010,7 @@ function openAdminVoidsWithPin() {
     if (electronPOS === qzBridge) {
       try {
         await qzBridge.savePrintSettings({receiptKitchenPrinter, stickerPrinter, autoPrintReceipt, autoPrintKitchen, autoPrintStickers});
-        setQzMessage("Saved on this register. Reconnect QZ Tray after reopening the POS.");
+        setQzMessage("Saved on this register. The POS reconnects automatically when BIXOLON SRP-E300 is saved.");
       } catch { setQzMessage("Could not save settings on this register."); }
       return;
     }
@@ -8450,6 +8458,14 @@ function openAdminVoidsWithPin() {
               <p className="mt-1 text-xs text-rose-700/60">
                 Signed in as {staffProfile?.full_name || "Staff"} - {currentRole}
               </p>
+              {qzState === "busy" && <p role="status" className="mt-1 text-xs">{qzMessage}</p>}
+              {qzState === "ready" && receiptKitchenPrinter && <p className="mt-1 text-xs text-emerald-800">Printer selected · {receiptKitchenPrinter}</p>}
+              {qzState === "idle" && qzMessage && (
+                <div className="mt-1 max-w-md text-xs text-amber-900" role="status">
+                  Printer unavailable. Check QZ Tray.{" "}
+                  <button type="button" className="font-semibold underline" onClick={() => discoverPrinters(false, true)}>Retry BIXOLON</button>
+                </div>
+              )}
             </div>
 
             <div className="space-y-2">
@@ -12871,7 +12887,7 @@ function openAdminVoidsWithPin() {
                       Find BIXOLON SRP-E300
                     </button>
                     {qzState === "ready" && <p className="mt-2">Available printers: {availablePrinters.map(p => p.name).join(" · ")}</p>}
-                    <p className="mt-2">Connect each time you open the POS. QZ may ask you to approve each print.</p>
+                    <p className="mt-2">The installed Windows POS looks for BIXOLON SRP-E300 after sign-in unless another receipt printer is saved. QZ may ask you to approve each print.</p>
                     <p role="status">{qzMessage}</p>
                   </div>
                 )}

@@ -47,20 +47,28 @@ export const qzBridge = {
 };
 
 const target = "BIXOLON SRP-E300";
-export async function connectQz(direct = false, progress = () => {}) {
+export function shouldStartQz() {
+  if (window.electronPOS) return false;
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(key) || "{}"); } catch { saved = {}; }
+  if (saved?.receiptKitchenPrinter) return saved.receiptKitchenPrinter === target;
+  return /Windows/i.test(navigator.userAgent) && window.matchMedia("(display-mode: standalone)").matches;
+}
+
+export async function connectQz(direct = false, progress = () => {}, startup = false) {
   progress("Loading the printer software…");
   const mod = await import("qz-tray");
   const qz = mod.default ?? mod;
   progress("Connecting to QZ Tray. Check for a permission window from app.spillthetea.vip.");
-  if (!qz.websocket.isActive()) await qz.websocket.connect({ retries: 0 });
+  if (!qz.websocket.isActive()) await qz.websocket.connect(startup ? { retries: 2, delay: 3 } : { retries: 0 });
   progress("Connected to QZ Tray. Allow the printer search when prompted.");
   const result = direct ? await qz.printers.find(target) : await qz.printers.find();
   const names = (Array.isArray(result) ? result : [result]).filter(name => typeof name === "string" && name);
-  if (direct && !names.includes(target)) throw new Error("Exact BIXOLON SRP-E300 queue missing. Try Connect QZ Tray to list all printers.");
+  if ((direct || startup) && !names.includes(target)) throw new Error("Exact BIXOLON SRP-E300 queue missing. Try Connect QZ Tray to list all printers.");
   if (!names.length) throw new Error("QZ Tray returned an empty list. Try Find BIXOLON SRP-E300.");
   let saved;
   try { saved = JSON.parse(localStorage.getItem(key) || "{}"); } catch { saved = {}; }
-  const restored = !direct && names.includes(saved?.receiptKitchenPrinter);
+  const restored = names.includes(saved?.receiptKitchenPrinter) && (!startup || saved.receiptKitchenPrinter === target);
   const receipt = restored ? saved.receiptKitchenPrinter : names.includes(target) ? target : "";
   const sticker = names.includes(saved?.stickerPrinter) ? saved.stickerPrinter : "";
   queues = names;
